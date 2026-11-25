@@ -751,3 +751,139 @@ describe('loader', () => {
     });
   });
 });
+
+describe('specifier exports', () => {
+  describe.each<BundleTypes>(['client', 'server'])('%s bundles', (bundleType: BundleTypes) => {
+    it('removes `export { loader }` and its local declaration', () => {
+      const res = transformTest(
+        `
+      function loader() {
+        return { data: 'test' };
+      }
+
+      export { loader };
+
+      export default function Index() {
+        return <div>Index</div>;
+      }
+    `,
+        { bundleType }
+      );
+
+      expect(res.metadata.performConstantFolding).toBe(true);
+      expect(res.metadata.loaderReference).toBe('/app/index');
+      expect(res.code).not.toMatch(/\bloader\b/);
+      expect(res.code).toContain('export default function Index()');
+    });
+
+    it('removes `export { getData as loader }` when only a type refers to `getData`', () => {
+      const res = transformTest(
+        `
+      import { useLoaderData } from 'expo-router';
+      import { readSecret } from './server-only';
+
+      const getData = async () => ({ secret: readSecret() });
+
+      export { getData as loader };
+
+      export default function Index() {
+        const data = useLoaderData<typeof getData>();
+        return <div>{data.secret}</div>;
+      }
+    `,
+        { bundleType, filename: '/app/index.tsx' }
+      );
+
+      expect(res.metadata.performConstantFolding).toBe(true);
+      expect(res.metadata.loaderReference).toBe('/app/index.tsx');
+      expect(res.code).not.toMatch(/\bgetData\b|\bloader\b|readSecret\(/);
+    });
+
+    it('removes only `loader` from `export { loader, other }`', () => {
+      const res = transformTest(
+        `
+      function loader() {
+        return { data: 'test' };
+      }
+      const other = 1;
+
+      export { loader, other };
+    `,
+        { bundleType }
+      );
+
+      expect(res.metadata.loaderReference).toBe('/app/index');
+      expect(res.code).not.toMatch(/\bloader\b/);
+      expect(res.code).toContain('export { other }');
+    });
+
+    it('keeps the local declaration when other code uses it', () => {
+      const res = transformTest(
+        `
+      function getData() {
+        return { data: 'test' };
+      }
+
+      export { getData as loader };
+
+      export default function Index() {
+        return <div>{getData().data}</div>;
+      }
+    `,
+        { bundleType }
+      );
+
+      expect(res.metadata.loaderReference).toBe('/app/index');
+      expect(res.code).not.toMatch(/\bloader\b/);
+      expect(res.code).toContain('function getData()');
+    });
+
+    it('removes `export { loader } from` re-exports', () => {
+      const res = transformTest(
+        `
+      export { loader } from './loader';
+      export { other } from './other';
+    `,
+        { bundleType }
+      );
+
+      expect(res.metadata.performConstantFolding).toBe(true);
+      expect(res.metadata.loaderReference).toBe('/app/index');
+      expect(res.code).not.toMatch(/\bloader\b/);
+      expect(res.code).toContain(`export { other } from './other';`);
+    });
+  });
+
+  describe('loader bundles', () => {
+    it('keeps only `loader` from `export { loader, other }`', () => {
+      const res = transformTest(
+        `
+      function loader() {
+        return { data: 'test' };
+      }
+      function other() {}
+
+      export { loader, other };
+    `,
+        { bundleType: 'loader' }
+      );
+
+      expect(res.metadata.performConstantFolding).toBe(true);
+      expect(res.metadata.loaderReference).toBe('/app/index');
+      expect(res.code).toContain('export { loader }');
+      expect(res.code).not.toMatch(/\bother\b/);
+    });
+
+    it('keeps `export { getData as loader } from` re-exports', () => {
+      const res = transformTest(
+        `
+      export { getData as loader, other } from './data';
+    `,
+        { bundleType: 'loader' }
+      );
+
+      expect(res.metadata.loaderReference).toBe('/app/index');
+      expect(res.code).toContain(`export { getData as loader } from './data';`);
+    });
+  });
+});

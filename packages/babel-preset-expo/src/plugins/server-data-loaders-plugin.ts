@@ -4,13 +4,15 @@
  * This source code is licensed under the MIT license found in the
  * LICENSE file in the root directory of this source tree.
  */
-import type { ConfigAPI, types as t, PluginObj, PluginPass } from '@babel/core';
+import type { ConfigAPI, NodePath, types as t, PluginObj, PluginPass } from '@babel/core';
 
 import { getExpoRouterAbsoluteAppRoot, getIsLoaderBundle, toPosixPath } from '../common';
 
 const debug = require('debug')('expo:babel:server-data-loaders');
 
 const LOADER_EXPORT_NAME = 'loader';
+
+type Binding = NonNullable<ReturnType<NodePath['scope']['getBinding']>>;
 
 export function serverDataLoadersPlugin(api: ConfigAPI & typeof import('@babel/core')): PluginObj {
   const { types: t } = api;
@@ -58,11 +60,47 @@ export function serverDataLoadersPlugin(api: ConfigAPI & typeof import('@babel/c
         const { declaration, specifiers } = path.node;
 
         // Is this a type export like `export type Foo`?
-        const isTypeExport = path.node.exportKind === 'type';
-        // NOTE(@hassankhan): We should add proper handling for specifiers too
-        const hasSpecifiers = specifiers.length > 0;
+        if (path.node.exportKind === 'type') {
+          return;
+        }
 
-        if (isTypeExport || hasSpecifiers) {
+        if (specifiers.length > 0) {
+          // Read local bindings first. Babel drops the binding named by `exported` on removal.
+          const removedLocals: Binding[] = [];
+          let removedCount = 0;
+          path.get('specifiers').forEach((specifier) => {
+            if (specifier.isExportSpecifier() && specifier.node.exportKind === 'type') {
+              return;
+            }
+            const exported = specifier.node.exported;
+            const isLoader =
+              specifier.isExportSpecifier() &&
+              isLoaderIdentifier(t.isIdentifier(exported) ? exported.name : exported.value);
+            if (isLoader) {
+              markWithLoaderReference(state);
+            }
+            if (isLoader === isLoaderBundle) {
+              return;
+            }
+            debug('Removing export specifier:', specifier.toString());
+            const local =
+              !path.node.source && specifier.isExportSpecifier()
+                ? path.scope.getBinding(specifier.node.local.name)
+                : undefined;
+            if (local) {
+              removedLocals.push(local);
+            }
+            specifier.remove();
+            removedCount++;
+          });
+
+          if (removedCount > 0) {
+            markForConstantFolding(state);
+            if (path.node.specifiers.length === 0) {
+              path.remove();
+            }
+            removedLocals.forEach(removeUnusedLocalDeclaration);
+          }
           return;
         }
 
@@ -74,7 +112,6 @@ export function serverDataLoadersPlugin(api: ConfigAPI & typeof import('@babel/c
             markWithLoaderReference(state);
 
             if (!isLoaderBundle) {
-              // Client bundles: remove loader
               debug('Found and removed loader function declaration');
               markForConstantFolding(state);
               path.remove();
@@ -119,7 +156,6 @@ export function serverDataLoadersPlugin(api: ConfigAPI & typeof import('@babel/c
               }
             );
           } else {
-            // Client bundles: remove loader declarations
             declaration.declarations = declaration.declarations.filter(
               (declarator: t.VariableDeclarator) => {
                 const name = t.isIdentifier(declarator.id) ? declarator.id.name : null;
@@ -145,6 +181,38 @@ export function serverDataLoadersPlugin(api: ConfigAPI & typeof import('@babel/c
       },
     },
   };
+}
+
+function removeUnusedLocalDeclaration(binding: Binding) {
+  if (binding.constantViolations.length > 0) {
+    return;
+  }
+  const declaration = binding.path;
+  const isUsed = binding.referencePaths.some(
+    (reference) =>
+      !reference.find((ancestor) => ancestor.removed) &&
+      !reference.findParent((ancestor) => ancestor.isTSType()) &&
+      !reference.isDescendant(declaration)
+  );
+  if (isUsed) {
+    return;
+  }
+
+  if (declaration.isFunctionDeclaration() || declaration.isClassDeclaration()) {
+    if (declaration.parentPath.isProgram()) {
+      declaration.remove();
+    }
+  } else if (declaration.isVariableDeclarator() && declaration.get('id').isIdentifier()) {
+    const variableDeclaration = declaration.parentPath as NodePath<t.VariableDeclaration>;
+    if (!variableDeclaration.parentPath.isProgram()) {
+      return;
+    }
+    if (variableDeclaration.node.declarations.length === 1) {
+      variableDeclaration.remove();
+    } else {
+      declaration.remove();
+    }
+  }
 }
 
 /**
