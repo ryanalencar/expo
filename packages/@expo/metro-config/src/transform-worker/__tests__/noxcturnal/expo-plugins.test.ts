@@ -674,6 +674,109 @@ it('keeps only loader exports in a native loader bundle', async () => {
   expect(result.result.metadata.loaderReference).toBe(route);
 });
 
+describe('Router loader export specifiers', () => {
+  const route = '/app/app/route.tsx';
+
+  async function transformRoute(source: string, customTransformOptions = {}) {
+    const result = await transformFileFullyWithNoxcturnal({
+      filename: route,
+      projectRoot: '/app',
+      source,
+      options: options({
+        dev: true,
+        customTransformOptions: { engine: 'hermes', ...customTransformOptions },
+      }),
+      isDefaultExpoTransformer: true,
+      config: fullConfig(),
+    });
+    if (result.status === 'fallback') throw new Error(result.reason);
+    return {
+      code: result.result.code,
+      dependencies: result.dependencies.map(({ name }) => name),
+      metadata: result.result.metadata,
+    };
+  }
+
+  it('removes `export { getData as loader }` and its server-only imports from a client route', async () => {
+    const result = await transformRoute(`import { useLoaderData } from 'expo-router';
+      import { readSecret } from './server-only';
+      const getData = async () => ({ secret: readSecret() });
+      export { getData as loader };
+      export default function Route() {
+        const data = useLoaderData<typeof getData>();
+        return data.secret;
+      }`);
+
+    expect(result.code).not.toMatch(/\bgetData\b|\bloader\b|readSecret/);
+    expect(result.dependencies).not.toContain('./server-only');
+    expect(result.metadata).toMatchObject({ loaderReference: route, performConstantFolding: true });
+  });
+
+  it('removes a `export { getData as loader }` local with a call initializer from a client route', async () => {
+    const result = await transformRoute(`import { readSecret } from './server-only';
+      const withLogging = (fn) => fn;
+      const getData = withLogging(async () => readSecret());
+      export { getData as loader };
+      export default function Route() { return null; }`);
+
+    expect(result.code).not.toMatch(/\bgetData\b|readSecret/);
+    expect(result.dependencies).not.toContain('./server-only');
+  });
+
+  it('removes only `loader` from `export { loader, other }` in a client route', async () => {
+    const result = await transformRoute(`function loader() { return null; }
+      const other = 1;
+      export { loader, other };`);
+
+    expect(result.code).not.toMatch(/\bloader\b/);
+    expect(result.code).toContain('other');
+    expect(result.metadata.loaderReference).toBe(route);
+  });
+
+  it('keeps the local declaration of `export { getData as loader }` when other code uses it', async () => {
+    const result = await transformRoute(`function getData() { return 'data'; }
+      export { getData as loader };
+      export default function Route() { return getData(); }`);
+
+    expect(result.code).not.toMatch(/\bloader\b/);
+    expect(result.code).toContain('function getData()');
+    expect(result.metadata.loaderReference).toBe(route);
+  });
+
+  it('removes `export { loader } from` re-exports from a client route', async () => {
+    const result = await transformRoute(`export { loader } from './loader';
+      export { other } from './other';`);
+
+    expect(result.dependencies).toEqual(['./other']);
+    expect(result.metadata).toMatchObject({ loaderReference: route, performConstantFolding: true });
+  });
+
+  it('keeps only `loader` specifiers in a loader bundle', async () => {
+    const result = await transformRoute(
+      `function loader() { return null; }
+      function other() {}
+      export { loader, other };
+      export { getData as loader2, helper } from './data';`,
+      { isLoaderBundle: 'true' }
+    );
+
+    expect(result.code).toContain('loader');
+    expect(result.code).not.toMatch(/\bother\b|\bloader2\b/);
+    expect(result.dependencies).toEqual([]);
+    expect(result.metadata.loaderReference).toBe(route);
+  });
+
+  it('keeps `export { getData as loader } from` in a loader bundle', async () => {
+    const result = await transformRoute(`export { getData as loader, helper } from './data';`, {
+      isLoaderBundle: 'true',
+    });
+
+    expect(result.dependencies).toEqual(['./data']);
+    expect(result.code).not.toMatch(/\bhelper\b/);
+    expect(result.metadata.loaderReference).toBe(route);
+  });
+});
+
 it('does not classify identifiers nested in exported destructuring as Router server exports', async () => {
   const result = await transformFileFullyWithNoxcturnal({
     filename: '/app/app/route.js',

@@ -1,4 +1,4 @@
-import type { DefinedNativePlugin } from 'noxcturnal';
+import type { DefinedNativePlugin, NativeScope } from 'noxcturnal';
 import path from 'path';
 
 import {
@@ -16,6 +16,10 @@ interface ExpoRouterExportState {
   isServer: boolean;
   loaderReference?: string;
   performConstantFolding: boolean;
+}
+
+function isRemovedSpecifier(state: ExpoRouterExportState, exported: string): boolean {
+  return state.isLoaderBundle ? exported !== 'loader' : exported === 'loader';
 }
 
 export function createExpoRouterServerExportsPlugin(
@@ -53,6 +57,15 @@ export function createExpoRouterServerExportsPlugin(
         'ExportNamedDeclaration',
         {
           fields: ['source', 'exportKind'],
+          scope: true,
+          ancestry: {
+            mode: 'parent',
+            routes: {
+              VariableDeclaration: {
+                children: { declarations: { route: 'VariableDeclarator' } },
+              },
+            },
+          },
           children: {
             declaration: {
               route: 'FunctionDeclaration|VariableDeclaration',
@@ -69,18 +82,50 @@ export function createExpoRouterServerExportsPlugin(
                 },
               },
             },
-            specifiers: { route: 'ExportSpecifier' },
+            specifiers: { route: 'ExportSpecifier', fields: ['local', 'exported', 'exportKind'] },
           },
         },
         (exportPath, state) => {
           if (!state.enabled) return;
-          if (
-            exportPath.node.source ||
-            (exportPath.node.exportKind && exportPath.node.exportKind !== 'value') ||
-            exportPath.getChildList('specifiers').length > 0
-          ) {
+          if (exportPath.node.exportKind && exportPath.node.exportKind !== 'value') return;
+          const specifiers = exportPath.getChildList('specifiers');
+          if (specifiers.length > 0) {
+            const retained = specifiers.filter((specifier) => {
+              if (specifier.node.exportKind !== 'value') return true;
+              if (specifier.node.exported === 'loader') {
+                state.loaderReference = resolveInputFilename(state.input);
+              }
+              return !isRemovedSpecifier(state, specifier.node.exported);
+            });
+            if (retained.length === specifiers.length) return;
+            state.performConstantFolding = true;
+            if (exportPath.node.source == null) {
+              const removed = specifiers.filter((specifier) => !retained.includes(specifier));
+              for (const specifier of removed) {
+                removeUnusedLocalDeclaration(exportPath.scope, specifier.node.local, removed);
+              }
+            }
+            if (retained.length === 0) {
+              exportPath.remove();
+            } else {
+              const source = exportPath.node.source;
+              exportPath.replaceWith({
+                kind: 'composite',
+                parts: [
+                  'export { ',
+                  ...retained.flatMap((specifier, index) => [
+                    ...(index === 0 ? [] : [', ']),
+                    specifier.getSource(),
+                  ]),
+                  ' }',
+                  ...(typeof source === 'string' ? [` from ${JSON.stringify(source)}`] : []),
+                  ';',
+                ],
+              });
+            }
             return;
           }
+          if (exportPath.node.source) return;
           const declaration = exportPath.getChild('declaration');
           if (!declaration) return;
           if (declaration.node.type === 'Function') {
@@ -149,5 +194,57 @@ export function createExpoRouterServerExportsPlugin(
         context.metadata.set('performConstantFolding', true);
       }
     },
+  });
+}
+
+function removeUnusedLocalDeclaration(
+  scope: NativeScope,
+  name: unknown,
+  removedSpecifiers: readonly { readonly start: number; readonly end: number }[]
+): void {
+  if (typeof name !== 'string') return;
+  const binding = scope.getBinding(name);
+  const declaration = binding?.path;
+  if (!binding || !declaration) return;
+  const isInside = (
+    range: { readonly start: number; readonly end: number },
+    reference: { readonly start: number; readonly end: number }
+  ) => reference.start >= range.start && reference.end <= range.end;
+  // Type references such as `typeof getData` are neither reads nor writes.
+  const isUsed = binding.references.some(
+    (reference) =>
+      (reference.read || reference.write) &&
+      !isInside(declaration, reference) &&
+      !removedSpecifiers.some((specifier) => isInside(specifier, reference))
+  );
+  if (isUsed) return;
+  if (declaration.type === 'Function' || declaration.type === 'Class') {
+    if (declaration.parent?.type === 'Program') declaration.remove();
+    return;
+  }
+  const variableDeclaration = declaration.parentPath;
+  if (
+    declaration.type !== 'VariableDeclarator' ||
+    variableDeclaration?.type !== 'VariableDeclaration' ||
+    variableDeclaration.parent?.type !== 'Program'
+  ) {
+    return;
+  }
+  const declarators = variableDeclaration.getChildList('declarations');
+  const retained = declarators.filter((declarator) => declarator.id !== declaration.id);
+  if (retained.length === 0) {
+    variableDeclaration.remove();
+    return;
+  }
+  variableDeclaration.replaceWith({
+    kind: 'composite',
+    parts: [
+      variableDeclaration.sourceText().slice(0, declarators[0]!.start - variableDeclaration.start),
+      ...retained.flatMap((declarator, index) => [
+        ...(index === 0 ? [] : [', ']),
+        declarator.getSource(),
+      ]),
+      ';',
+    ],
   });
 }
