@@ -1,6 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { expectTypeOf } from 'expect-type';
-import { type ReactNode, StrictMode, Suspense, use, useLayoutEffect, useState } from 'react';
+import {
+  type ReactNode,
+  startTransition,
+  StrictMode,
+  Suspense,
+  use,
+  useLayoutEffect,
+  useState,
+} from 'react';
 import { Text } from 'react-native';
 
 import { router, Slot } from '../../exports';
@@ -162,8 +170,9 @@ describe(useLoaderData, () => {
       await fetchLoaderMock.mock.results[0]!.value;
     });
 
-    expect(ctx.store.get('/users/123')).toEqual({
-      data: { fromFetch: true },
+    expect(ctx.store.get('/users/123')).toMatchObject({
+      status: 'fulfilled',
+      value: { fromFetch: true },
     });
   });
 
@@ -208,8 +217,9 @@ describe(useLoaderData, () => {
     await act(async () => remount());
 
     expect(data).toEqual({ hydrated: true });
-    expect(ctx.store.get('/index')).toEqual({
-      data: { hydrated: true },
+    expect(ctx.store.get('/index')).toMatchObject({
+      status: 'fulfilled',
+      value: { hydrated: true },
     });
     expect(fetchLoaderMock).not.toHaveBeenCalled();
   });
@@ -249,8 +259,9 @@ describe(useLoaderData, () => {
 
     expect(screen.queryByTestId('first-reader')).toBeNull();
     expect(screen.getByTestId('second-reader')).toHaveTextContent('{"shared":true}');
-    expect(ctx.store.get('/index')).toEqual({
-      data: { shared: true },
+    expect(ctx.store.get('/index')).toMatchObject({
+      status: 'fulfilled',
+      value: { shared: true },
     });
 
     await root.unmount();
@@ -285,8 +296,9 @@ describe(useLoaderData, () => {
       await fetchLoaderMock.mock.results[0]!.value;
     });
     expect(hook.result.current).toEqual({ version: 2 });
-    expect(ctx.store.get('/index')).toEqual({
-      data: { version: 2 },
+    expect(ctx.store.get('/index')).toMatchObject({
+      status: 'fulfilled',
+      value: { version: 2 },
     });
   });
 
@@ -343,8 +355,9 @@ describe(useLoaderData, () => {
       store.retain(client.revalidate());
     });
 
-    expect(ctx.store.get('/index')).toEqual({
-      data: { live: true },
+    expect(ctx.store.get('/index')).toMatchObject({
+      status: 'fulfilled',
+      value: { live: true },
     });
     expect(ctx.store.get('/inactive')).toBeUndefined();
   });
@@ -481,7 +494,10 @@ describe(useLoaderData, () => {
     });
 
     expect(hook.result.current).toEqual({ version: 2 });
-    expect(ctx.store.get('/index')).toEqual({ data: { version: 2 } });
+    expect(ctx.store.get('/index')).toMatchObject({
+      status: 'fulfilled',
+      value: { version: 2 },
+    });
     expect(renders).toBe(rendersBeforeOldSettle);
     replacementUnsubscribe();
   });
@@ -575,7 +591,10 @@ describe(useLoaderData, () => {
       await Promise.resolve();
     });
     expect(await screen.findByTestId('user-data')).toHaveTextContent('{"fresh":true}');
-    expect(defaultLoaderContextValue.store.get('/users/1')).toEqual({ data: { fresh: true } });
+    expect(defaultLoaderContextValue.store.get('/users/1')).toMatchObject({
+      status: 'fulfilled',
+      value: { fresh: true },
+    });
   });
 
   it.each([
@@ -596,10 +615,7 @@ describe(useLoaderData, () => {
       const { ctx } = createLoaderTestContext();
 
       function UserScreen({ path }: { path: string }) {
-        const result = readLoaderData(ctx, path, fetchLoaderMock);
-        if (result instanceof Promise) {
-          use(result);
-        }
+        use(readLoaderData(ctx, path, fetchLoaderMock));
         return <Text>User</Text>;
       }
 
@@ -744,6 +760,60 @@ describe(useLoaderData, () => {
     unsubscribeSibling();
     ctx.client.clear();
     ctx.store.reset();
+  });
+
+  it('does not log an error when Strict Mode renders a reader of settled data again', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const ctx = createLoaderContextValue(new LoaderClient());
+    ctx.store.seed('/index', { hydrated: true });
+
+    try {
+      const { result } = await renderHook(() => useLoaderData(), ['index'], {
+        initialUrl: '/',
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <StrictMode>
+            <LoaderContext value={ctx}>{children}</LoaderContext>
+          </StrictMode>
+        ),
+      });
+
+      expect(result.current).toEqual({ hydrated: true });
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('does not log an error when React replays a render whose loader settled', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchLoaderMock = fetchLoader as jest.MockedFunction<typeof fetchLoader>;
+    fetchLoaderMock.mockImplementation(() => Promise.resolve({ fetched: true }));
+    const { LoaderWrapper } = createLoaderTestContext();
+    let reveal!: () => void;
+
+    function Reader() {
+      const data = useLoaderData();
+      // A hook after `useLoaderData()`: the replay must keep the hook order.
+      const [label] = useState('after');
+      return <Text testID="data">{JSON.stringify(data) + label}</Text>;
+    }
+    function Screen() {
+      const [show, setShow] = useState(false);
+      reveal = () => startTransition(() => setShow(true));
+      return <Suspense fallback={<Text>Loading</Text>}>{show && <Reader />}</Suspense>;
+    }
+
+    try {
+      await renderRouter({ index: Screen }, { wrapper: LoaderWrapper });
+      jest.useRealTimers();
+      await act(async () => {});
+      await act(async () => reveal());
+
+      expect(screen.getByTestId('data')).toHaveTextContent('{"fetched":true}after');
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it(`uses the loader function's return types`, async () => {
