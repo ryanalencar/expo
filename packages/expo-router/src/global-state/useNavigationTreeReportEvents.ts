@@ -6,6 +6,7 @@ import * as React from 'react';
 import { mark } from '../performance';
 import { useClientLayoutEffect } from '../react-navigation/core/useClientLayoutEffect';
 import type { NavigationAction } from '../react-navigation/routers';
+import { getBlockedExternalHrefMessage } from '../utils/url';
 import type { BrowserHistoryAdapter } from './browserHistory.types';
 import { internalNavigationEvents } from './internalNavigationEvents';
 import { GlobalRemovalEventEmitterRegistryContext } from './removalPrevention';
@@ -121,7 +122,10 @@ export function useNavigationTreeReportEvents(
           case 'open-external-url':
             if (!openedExternalUrlOperations.has(event.identity)) {
               openedExternalUrlOperations.add(event.identity);
-              if (event.replace) {
+              const blockedMessage = getBlockedExternalHrefMessage(event.href);
+              if (blockedMessage) {
+                console.warn(blockedMessage);
+              } else if (event.replace) {
                 browserHistory.apply({ op: 'replace-location', href: event.href });
               } else {
                 Linking.openURL(event.href);
