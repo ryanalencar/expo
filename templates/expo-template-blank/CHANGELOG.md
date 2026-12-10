@@ -1,5 +1,12 @@
 # expo-template-blank
 
+## 58.0.39
+
+### Patch Changes
+
+- Updated dependencies.
+  - expo@58.1.3
+
 ## 58.0.38
 
 ### Patch Changes

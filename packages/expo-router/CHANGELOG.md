@@ -1,5 +1,23 @@
 # Changelog
 
+## 58.1.0
+
+### Minor Changes
+
+- Remove a protected screen and its route in the same render when its guard fails, and accept a route name of the same navigator in the `redirectTo` prop of `Protected`. ([#54555](https://github.com/expo/expo/pull/54555) by [@Ubax](https://github.com/Ubax))
+
+### Patch Changes
+
+- Use the accessibility label for nested bottom toolbar menus on Android. ([#55111](https://github.com/expo/expo/pull/55111) by [@jakub-agent](https://github.com/jakub-agent))
+- Deprecate the `removeRoutes` stack navigator prop and the `REMOVE_ROUTES` stack action in favor of `Protected` guards. ([#54557](https://github.com/expo/expo/pull/54557) by [@Ubax](https://github.com/Ubax))
+- Update the accessibility label when a Native Tabs label changes on iOS. ([#55092](https://github.com/expo/expo/pull/55092) by [@jakub-agent](https://github.com/jakub-agent))
+- `useLoaderData()` now returns loader data for URLs with percent-encoded or reserved characters. ([#55115](https://github.com/expo/expo/pull/55115) by [@hassankhan](https://github.com/hassankhan))
+- Apply destination parameters when `replace` or `dismissTo` opens a prefetched stack screen and preserve same-source zoom transitions. ([#55020](https://github.com/expo/expo/pull/55020) by [@Ubax](https://github.com/Ubax))
+- Allow navigators to open when the configured anchor is protected on first render. ([#54555](https://github.com/expo/expo/pull/54555) by [@Ubax](https://github.com/Ubax))
+- Stop re-rendering headless tab triggers when the tab navigator renders without a tab state change. ([#53803](https://github.com/expo/expo/pull/53803) by [@Ubax](https://github.com/Ubax))
+- Stop rebuilding headless tab triggers on unrelated navigation, and resolve relative trigger hrefs from their layout params. ([#53802](https://github.com/expo/expo/pull/53802) by [@Ubax](https://github.com/Ubax))
+- Warn in development when the `redirectTo` prop of `Protected` is a link. Use a route name of the same navigator instead. A link in `redirectTo` will be removed in the future. ([#54558](https://github.com/expo/expo/pull/54558) by [@Ubax](https://github.com/Ubax))
+
 ## 58.0.35
 
 ### Patch Changes

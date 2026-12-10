@@ -1,5 +1,15 @@
 # Changelog
 
+## 58.1.25
+
+### Patch Changes
+
+- Fix matching origin checks not equalising `localhost` with `127.0.0.1` and `::1` ([#55273](https://github.com/expo/expo/pull/55273) by [@kitten](https://github.com/kitten))
+- Fix the development server returning HTTP 500 for a same-origin form submitted from a page with `Referrer-Policy: no-referrer` ([#55170](https://github.com/expo/expo/pull/55170) by [@jaimeneto85](https://github.com/jaimeneto85))
+- Updated dependencies. ([#54031](https://github.com/expo/expo/pull/54031), [#55115](https://github.com/expo/expo/pull/55115))
+  - @expo/metro-config@58.0.27
+  - @expo/router-server@58.0.27
+
 ## 58.1.24
 
 ### Patch Changes
