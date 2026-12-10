@@ -1,5 +1,17 @@
 # Changelog
 
+## 59.0.1
+
+### Patch Changes
+
+- Upgrade `@react-native-community/datetimepicker` to 9.3.0. ([#55249](https://github.com/expo/expo/pull/55249) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-pager-view` to 10.0.3. ([#55257](https://github.com/expo/expo/pull/55257) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Upgrade `react-native-svg` to 15.16.2. ([#55258](https://github.com/expo/expo/pull/55258) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Updated dependencies. ([#55273](https://github.com/expo/expo/pull/55273), [#55261](https://github.com/expo/expo/pull/55261), [#54584](https://github.com/expo/expo/pull/54584))
+  - @expo/cli@59.0.1
+  - expo-modules-core@59.0.1
+  - babel-preset-expo@59.0.1
+
 ## 59.0.0
 
 ### Major Changes

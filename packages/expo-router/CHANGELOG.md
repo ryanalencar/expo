@@ -1,5 +1,12 @@
 # Changelog
 
+## 59.0.1
+
+### Patch Changes
+
+- Keep the current route when the app reloads in development on Android and iOS. ([#54584](https://github.com/expo/expo/pull/54584) by [@huntie](https://github.com/huntie))
+- A navigation to a route that a failing `Protected` guard without `redirectTo` blocks now does nothing when the navigator that contains the guard is mounted, instead of opening the anchor route. ([#54559](https://github.com/expo/expo/pull/54559) by [@Ubax](https://github.com/Ubax))
+
 ## 59.0.0
 
 ### Major Changes

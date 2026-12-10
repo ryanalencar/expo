@@ -1,5 +1,13 @@
 # expo-template-tabs
 
+## 59.0.1
+
+### Patch Changes
+
+- Updated dependencies. ([#55249](https://github.com/expo/expo/pull/55249), [#55257](https://github.com/expo/expo/pull/55257), [#55258](https://github.com/expo/expo/pull/55258), [#54584](https://github.com/expo/expo/pull/54584), [#54559](https://github.com/expo/expo/pull/54559))
+  - expo@59.0.1
+  - expo-router@59.0.1
+
 ## 59.0.0
 
 ### Major Changes

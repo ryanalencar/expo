@@ -1,5 +1,12 @@
 # Changelog
 
+## 59.0.1
+
+### Patch Changes
+
+- Fixed `ModuleRegistryEncoder` encoding modules written with the `@ExpoModule` macro with an empty name. ([#55261](https://github.com/expo/expo/pull/55261) by [@gabrieldonadel](https://github.com/gabrieldonadel))
+- Keep the current route when the app reloads in development on Android and iOS. ([#54584](https://github.com/expo/expo/pull/54584) by [@huntie](https://github.com/huntie))
+
 ## 59.0.0
 
 ### Major Changes
